@@ -7,78 +7,74 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
 
-Unreleased
-----------
+[0.1.0] - 2026-11-30
+--------------------
 
-Changed
-~~~~~~~
-
-- Requires ``dtoolcore>=3.20.0`` (previously ``>=3.18.0``), the first release
-  with ``ProtoDataSet.freeze_with_manifest``, which upload-complete uses
-- Upload initiation and upload completion now return ``502 Bad Gateway``
-  with an explanatory message when the storage backend rejects a
-  server-side write (e.g. ``AccessDenied`` because the server's storage
-  credentials lack write permission), instead of a generic ``500``
-
-
-v0.1.0 (2025-12-08)
--------------------
-
-Initial release of the dserver signed URL plugin.
+First release of the dserver signed URL plugin. dserver hands out
+time-limited signed URLs for the storage backend, so users can read and
+upload datasets without backend credentials. Access is controlled by
+dserver's base URI permissions.
 
 Added
 ~~~~~
 
-- Signed URL generation for reading datasets (``GET /signed-urls/dataset/<uri>``)
-- Signed URL generation for individual items (``GET /signed-urls/item/<uri>/<identifier>``)
-- Signed URL generation for uploading new datasets (``POST /signed-urls/upload/<base_uri>``)
-- Upload completion endpoint (``POST /signed-urls/upload-complete``)
-- Upload initiation and upload completion return ``502 Bad Gateway``
-  with an explanatory message when the storage backend rejects a
-  server-side write (e.g. ``AccessDenied`` because the server's storage
-  credentials lack write permission)
-- Proto-dataset workflow for uploads:
+- Read routes (require search permission on the base URI):
 
-  - Creates proto-dataset (``type: protodataset``) on upload initiation
-  - Freezes to dataset (``type: dataset``) on upload completion
-  - Validates README and all manifest items exist before freezing
-  - Concurrent ``upload-complete`` requests for the same dataset: if
-    another request freezes the dataset after this one loaded it
-    (dtoolcore raises ``DtoolCoreFrozenDataSetError``), the dataset is
-    treated as already frozen and registered. Removing the pending
-    upload record tolerates the concurrent request having removed it
+  - ``GET /signed-urls/dataset/<uri>`` - signed URLs for admin metadata,
+    manifest, README, items, overlays and annotations, plus the tags
+  - ``GET /signed-urls/item/<uri>/<identifier>`` - signed URL for one item
 
-- Database persistence for pending uploads:
+- Upload routes (require register permission on the base URI):
 
-  - ``PendingUpload`` model stored in SQL database (PostgreSQL/SQLite)
-  - Tracks upload state across server restarts
-  - Native JSON field for manifest storage
+  - ``POST /signed-urls/upload/<base_uri>`` - the client sends the dataset
+    metadata (UUID, name, creator, frozen-at time, items with size, hash
+    and timestamp, tags, annotations, overlays). The server creates a
+    proto-dataset, writes tags, annotations and overlays itself and returns
+    signed URLs for the README and the items
+  - ``POST /signed-urls/upload-complete`` - checks that README and all
+    items are present, freezes the dataset with the client's manifest and
+    registers it in dserver
 
-- CLI commands for pending upload management:
+- Item uploads are checked by the storage backend: where the storage broker
+  supports it (``dtool-s3``), each item URL pins the item's MD5 as
+  ``Content-MD5``; the client must send the returned ``headers`` with its
+  ``PUT``. Only the ``md5sum_hexdigest`` hash function is accepted
+- Interrupted uploads can be resumed: repeating the upload request for the
+  same UUID and base URI returns fresh URLs. The same UUID at a different
+  location, an existing dataset, or an ``upload-complete`` for a URI other
+  than the one the upload was started for are rejected with ``409``
+- Invalid dataset names are rejected with ``400``
+- Concurrent ``upload-complete`` requests for the same dataset are handled:
+  a dataset frozen in the meantime is treated as frozen and registered
+- Storage backend errors on server-side writes (e.g. ``AccessDenied``
+  because dserver's storage credentials lack write permission) return
+  ``502 Bad Gateway`` with an explanatory message; backends without signing
+  support return ``501``
+- Pending uploads are stored in a ``pending_upload`` table in the dserver
+  SQL database; run ``flask db migrate`` and ``flask db upgrade`` after
+  installing the plugin
+- ``flask pending_upload`` commands: ``list``, ``cleanup --older-than
+  <hours>`` (with ``--dry-run``) and ``delete <uuid>``
+- Configuration (environment variables):
 
-  - ``flask pending_upload list`` - List pending uploads
-  - ``flask pending_upload cleanup`` - Clean up stale uploads
-  - ``flask pending_upload delete`` - Delete specific pending upload
+  - ``SIGNED_URL_READ_EXPIRY_SECONDS`` - lifetime of read URLs
+    (default: 3600)
+  - ``SIGNED_URL_WRITE_EXPIRY_SECONDS`` - lifetime of upload URLs
+    (default: 14400)
+  - ``SIGNED_URL_HOST_REWRITE`` - optional ``internal|external`` base URL
+    pair, e.g. ``http://minio:9000|http://localhost:9000``, to rewrite the
+    host of returned URLs when dserver reaches storage under an internal
+    hostname
 
-- URL rewriting support for containerized deployments
-- Configurable URL expiry times via environment variables:
-
-  - ``SIGNED_URL_READ_EXPIRY_SECONDS`` (default: 3600)
-  - ``SIGNED_URL_WRITE_EXPIRY_SECONDS`` (default: 14400)
-
-- Support for S3-compatible storage (via dtool-s3)
-- Support for Azure Blob Storage (via dtool-azure)
-- Comprehensive API documentation in README.rst
-- End-to-end tests against a real S3 server (SeaweedFS in CI): signed
-  upload URLs, upload-complete with dtool-s3, registration in dserver and
-  signed read URLs. Run with ``DSERVER_S3_INTEGRATION_TESTS=1``
+  Storage credentials come from the usual dtool storage broker
+  configuration (e.g. ``DTOOL_S3_ENDPOINT_<bucket>``)
 
 Dependencies
 ~~~~~~~~~~~~
 
-- Requires Python 3.10 or later
-- Requires ``dtoolcore>=3.20.0`` (``freeze_with_manifest``, ``DtoolCoreFrozenDataSetError``)
-- Requires ``dservercore>0.18.0``
-- Requires ``dtool-s3>=0.15.0`` (signed URL support) for S3/MinIO backends
-- Optional ``dtool-azure`` for Azure backends
-- Built with ``hatchling`` and ``hatch-vcs``; the version is derived from git tags
+- Python 3.10 or later
+- ``dtoolcore>=3.20.0`` (``freeze_with_manifest``,
+  ``DtoolCoreFrozenDataSetError``)
+- ``dtool-s3>=0.15.0`` (signed URL support)
+- ``dservercore>0.18.0``
+- Optional ``azure`` extra (``dtool-azure``) for Azure Blob Storage
