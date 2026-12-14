@@ -7,6 +7,22 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
 
+[Unreleased]
+------------
+
+Added
+~~~~~
+
+- The identity of the creator of a dataset (``creator_*`` keys of the
+  administrative metadata, see ``dtoolcore.identity``) is taken from the
+  upload request (``creator``) and written to the dataset, so that it
+  survives copying a dataset to dserver
+- After an upload, the user who uploaded is recorded as the creator of a
+  dataset that does not name one, and the identity is confirmed by the
+  server if it is theirs (needs a dservercore with creator identities and a
+  token generator that knows the identity of the user)
+
+
 [0.1.0] - 2026-11-30
 --------------------
 

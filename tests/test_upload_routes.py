@@ -185,6 +185,74 @@ def test_upload_resume_reuses_proto_and_updates_row(
     assert pending.name == "renamed-dataset"
 
 
+CREATOR = {
+    "creator_scheme": "orcid",
+    "creator_id": "https://orcid.org/0000-0002-1825-0097",
+    "creator_set_at": 1765400000.5,
+}
+CONFIRMATION = {
+    "creator_confirmed_at": 1765486400,
+    "creator_confirmation_issuer": "https://orcid.org",
+    "creator_confirmation_token": "h.p.s",
+}
+
+
+def test_upload_keeps_creator_identity(client, grumpy_token, upload_env):
+    """The identity of the creator travels with the dataset."""
+    response = client.post(
+        UPLOAD_ROUTE, headers=auth_header(grumpy_token),
+        json=upload_request_body(creator=dict(CREATOR, **CONFIRMATION)))
+    assert response.status_code == 200, response.get_data(as_text=True)
+    admin_metadata = upload_env["admin_metadata"]
+    for key, value in dict(CREATOR, **CONFIRMATION).items():
+        assert admin_metadata[key] == value
+    assert isinstance(admin_metadata["creator_confirmed_at"], float)
+    assert admin_metadata["creator_username"] == "grumpy"
+
+
+def test_upload_without_creator_identity(client, grumpy_token, upload_env):
+    response = client.post(
+        UPLOAD_ROUTE, headers=auth_header(grumpy_token),
+        json=upload_request_body())
+    assert response.status_code == 200
+    assert not [k for k in upload_env["admin_metadata"]
+                if k.startswith("creator_") and k != "creator_username"]
+
+
+@pytest.mark.parametrize("creator", [
+    # A confirmation without an identity.
+    CONFIRMATION,
+    {"creator_id": "https://orcid.org/0000-0002-1825-0097"},
+    dict(CREATOR, creator_id=["not", "a", "string"]),
+    dict(CREATOR, creator_set_at="yesterday"),
+    # Not the creator identity: nothing else gets into the admin metadata.
+    {"type": "dataset", "uuid": "hijacked", "frozen_at": 0},
+])
+def test_upload_ignores_malformed_creator_identity(
+        client, grumpy_token, upload_env, creator):
+    response = client.post(
+        UPLOAD_ROUTE, headers=auth_header(grumpy_token),
+        json=upload_request_body(creator=creator))
+    assert response.status_code == 200
+    admin_metadata = upload_env["admin_metadata"]
+    assert admin_metadata["uuid"] == UUID
+    assert admin_metadata["type"] == "protodataset"
+    assert not [k for k in admin_metadata
+                if k.startswith("creator_") and k != "creator_username"]
+
+
+def test_upload_keeps_claim_of_incomplete_confirmation(
+        client, grumpy_token, upload_env):
+    response = client.post(
+        UPLOAD_ROUTE, headers=auth_header(grumpy_token),
+        json=upload_request_body(creator=dict(
+            CREATOR, creator_confirmation_token="h.p.s")))
+    assert response.status_code == 200
+    admin_metadata = upload_env["admin_metadata"]
+    assert admin_metadata["creator_id"] == CREATOR["creator_id"]
+    assert "creator_confirmation_token" not in admin_metadata
+
+
 class TestUploadComplete:
 
     ROUTE = "/signed-urls/upload-complete"
@@ -226,6 +294,30 @@ class TestUploadComplete:
             self.ROUTE, json={"uri": DATASET_URI},
             headers=auth_header(sleepy_token))
         assert response.status_code == 403
+
+    def test_uploader_is_recorded_as_creator(self, client, grumpy_token,
+                                             complete_env, monkeypatch):
+        """After registering, the core records who uploaded, if known."""
+        claimed = []
+        monkeypatch.setattr(
+            plugin, "claim_creator_for_uploader",
+            lambda uri: claimed.append((uri, len(complete_env["registered"]))))
+        self.add_pending()
+        response = client.post(
+            self.ROUTE, json={"uri": DATASET_URI},
+            headers=auth_header(grumpy_token))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        # Once, and after the dataset has been registered.
+        assert claimed == [(DATASET_URI, 1)]
+
+    def test_works_with_dservercore_without_creator_identities(
+            self, client, grumpy_token, complete_env, monkeypatch):
+        monkeypatch.setattr(plugin, "claim_creator_for_uploader", None)
+        self.add_pending()
+        response = client.post(
+            self.ROUTE, json={"uri": DATASET_URI},
+            headers=auth_header(grumpy_token))
+        assert response.status_code == 200
 
     def test_no_pending_400(self, client, grumpy_token, complete_env):
         response = client.post(

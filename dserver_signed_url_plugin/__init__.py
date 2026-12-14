@@ -28,6 +28,10 @@ from flask_smorest import Blueprint
 from flask_smorest import abort as smorest_abort
 
 from dservercore import ExtensionABC, sql_db
+try:
+    from dservercore.identity import claim_creator_for_uploader
+except ImportError:  # dservercore without creator identities
+    claim_creator_for_uploader = None
 from dservercore.utils import (
     register_dataset,
     generate_dataset_info,
@@ -174,6 +178,36 @@ def delete_pending_upload(uuid, delete_storage):
     sql_db.session.delete(pending)
     sql_db.session.commit()
     click.secho(f"\nDeleted pending upload record from database.", fg="green")
+
+
+def _creator_fields(creator):
+    """Return the creator identity keys of an upload request.
+
+    Only the keys dtoolcore defines are taken, and only as a whole: a
+    confirmation without an identity means nothing. What they say is a
+    claim of the client; dserver verifies a confirmation before listing
+    the identity as confirmed.
+    """
+    try:
+        from dtoolcore.identity import CLAIM_KEYS, CONFIRMATION_KEYS
+    except ImportError:  # dtoolcore without creator identities
+        return {}
+    if not all(creator.get(key) is not None for key in CLAIM_KEYS):
+        return {}
+    fields = {key: creator[key] for key in CLAIM_KEYS}
+    if all(creator.get(key) is not None for key in CONFIRMATION_KEYS):
+        fields.update({key: creator[key] for key in CONFIRMATION_KEYS})
+    for key in ("creator_scheme", "creator_id",
+                "creator_confirmation_issuer", "creator_confirmation_token"):
+        if key in fields and not isinstance(fields[key], str):
+            return {}
+    try:
+        for key in ("creator_set_at", "creator_confirmed_at"):
+            if key in fields:
+                fields[key] = float(fields[key])
+    except (TypeError, ValueError):
+        return {}
+    return fields
 
 
 def _extract_base_uri(uri):
@@ -418,6 +452,7 @@ def get_upload_signed_urls(request_data, base_uri):
     tags = request_data.get('tags', [])
     annotations = request_data.get('annotations', {})
     overlays = request_data.get('overlays', {})
+    creator = _creator_fields(request_data.get('creator') or {})
 
     # Item hashes are pinned into the signed upload URLs as Content-MD5 and
     # verified by the storage backend, which requires MD5 hashes
@@ -497,6 +532,9 @@ def get_upload_signed_urls(request_data, base_uri):
                 "creator_username": creator_username,
                 "created_at": datetime.now(timezone.utc).timestamp(),
             }
+            # The identity of the creator, if the dataset names one,
+            # travels with the dataset.
+            admin_metadata.update(creator)
 
             # Create proto-dataset with custom admin metadata
             proto_dataset = dtoolcore.generate_proto_dataset(
@@ -715,6 +753,12 @@ def signal_upload_complete(request_data):
     except Exception as e:
         logger.error(f"Failed to register dataset {uri}: {e}")
         abort(500, description=f"Failed to register dataset: {e}")
+
+    # The user uploaded the dataset through this server, logged in: record
+    # their identity as that of the creator, unless the dataset names one,
+    # and confirm it if it is theirs. Best effort; the upload stands.
+    if claim_creator_for_uploader is not None:
+        claim_creator_for_uploader(uri)
 
     # Clean up pending upload record from database. A concurrent request
     # may already have removed it, so delete by query: deleting the loaded
