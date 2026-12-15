@@ -28,6 +28,10 @@ from flask_smorest import Blueprint
 from flask_smorest import abort as smorest_abort
 
 from dservercore import ExtensionABC, sql_db
+try:
+    from dservercore.signatures import sign_for_uploader
+except ImportError:  # dservercore without signatures
+    sign_for_uploader = None
 from dservercore.utils import (
     register_dataset,
     generate_dataset_info,
@@ -174,6 +178,31 @@ def delete_pending_upload(uuid, delete_storage):
     sql_db.session.delete(pending)
     sql_db.session.commit()
     click.secho(f"\nDeleted pending upload record from database.", fg="green")
+
+
+def _creator_fields(creator):
+    """Return the administrative metadata keys naming the creator.
+
+    The creator is the one the uploaded dataset names, if it names one.
+    The server adds nothing of its own: the copy says what the dataset
+    said. Naming a creator is a claim; a signature backs it.
+
+    :param creator: ``creator`` of an upload request
+    :returns: dictionary with the keys ``creator_scheme`` and
+              ``creator_id``, or an empty dictionary
+    """
+    try:
+        from dtoolcore.signature import CREATOR_KEYS, claim_fields
+    except ImportError:  # dtoolcore without signatures
+        return {}
+    try:
+        return claim_fields(*(creator.get(key) for key in CREATOR_KEYS))
+    except ValueError:
+        return {}
+
+
+# What the answer to an upload tells about a signature the server added.
+_SIGNATURE_KEYS = ("name", "role", "scheme", "subject", "issuer", "signed_at")
 
 
 def _extract_base_uri(uri):
@@ -413,11 +442,17 @@ def get_upload_signed_urls(request_data, base_uri):
     name = request_data['name']
     creator_username = request_data['creator_username']
     frozen_at = request_data['frozen_at']
+    # A dataset keeps the time it was created at when it is copied to
+    # dserver. Clients that do not send it get the time of the upload.
+    created_at = request_data.get('created_at')
+    if created_at is None:
+        created_at = datetime.now(timezone.utc).timestamp()
     hash_function = request_data.get('hash_function', 'md5sum_hexdigest')
     items = request_data.get('items', [])
     tags = request_data.get('tags', [])
     annotations = request_data.get('annotations', {})
     overlays = request_data.get('overlays', {})
+    creator = _creator_fields(request_data.get('creator') or {})
 
     # Item hashes are pinned into the signed upload URLs as Content-MD5 and
     # verified by the storage backend, which requires MD5 hashes
@@ -495,8 +530,10 @@ def get_upload_signed_urls(request_data, base_uri):
                 "name": name,
                 "type": "protodataset",
                 "creator_username": creator_username,
-                "created_at": datetime.now(timezone.utc).timestamp(),
+                "created_at": created_at,
             }
+            # The creator the uploaded dataset names, if any.
+            admin_metadata.update(creator)
 
             # Create proto-dataset with custom admin metadata
             proto_dataset = dtoolcore.generate_proto_dataset(
@@ -716,6 +753,16 @@ def signal_upload_complete(request_data):
         logger.error(f"Failed to register dataset {uri}: {e}")
         abort(500, description=f"Failed to register dataset: {e}")
 
+    # The user uploaded the dataset through this server, logged in. If the
+    # dataset names the identity they logged in with as its creator, the
+    # server signs it for them, and says so in the answer for the client to
+    # tell the user. Best effort; the upload stands.
+    signature = None
+    if sign_for_uploader is not None:
+        signed = sign_for_uploader(uri)
+        if signed:
+            signature = {key: signed.get(key) for key in _SIGNATURE_KEYS}
+
     # Clean up pending upload record from database. A concurrent request
     # may already have removed it, so delete by query: deleting the loaded
     # object would warn that it expected to delete a row and matched none.
@@ -728,7 +775,8 @@ def signal_upload_complete(request_data):
         'uri': uri,
         'status': 'registered',
         'name': dataset.name,
-        'uuid': dataset.uuid
+        'uuid': dataset.uuid,
+        'signature': signature,
     }
 
 

@@ -7,6 +7,34 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
 
+[Unreleased]
+------------
+
+Added
+~~~~~
+
+- The creator a dataset names (``creator_scheme`` and ``creator_id`` of the
+  administrative metadata, see ``dtoolcore.signature``) is taken from the
+  upload request (``creator``) and written to the proto dataset, so that it
+  survives copying a dataset to dserver
+- After an upload, the server signs the dataset for the user who uploaded it
+  if the dataset names the identity they logged in with as its creator
+  (needs a dservercore with signatures and a token generator that knows the
+  identity of the user). The answer to ``upload-complete`` tells about the
+  ``signature``, for the client to tell the user. A dataset that names
+  another creator, or none, is not signed
+- The server adds nothing to the administrative metadata of an uploaded
+  dataset, and does not write it after freezing
+
+
+Fixed
+~~~~~
+
+- A dataset uploaded through dserver keeps the time it was created at
+  (``created_at`` of the upload request) instead of getting the time of the
+  upload
+
+
 [0.1.0] - 2026-11-30
 --------------------
 

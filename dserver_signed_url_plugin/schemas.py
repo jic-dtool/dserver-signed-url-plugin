@@ -44,12 +44,14 @@ class UploadRequestSchema(Schema):
     uuid = fields.Str(required=True, metadata={"description": "Dataset UUID"})
     name = fields.Str(required=True, metadata={"description": "Dataset name"})
     creator_username = fields.Str(required=True, metadata={"description": "Username of the dataset creator"})
+    created_at = fields.Float(load_default=None, allow_none=True, metadata={"description": "UTC timestamp when dataset was created; the time of the upload if not given"})
     frozen_at = fields.Float(required=True, metadata={"description": "UTC timestamp when dataset was frozen"})
     hash_function = fields.Str(load_default="md5sum_hexdigest", metadata={"description": "Name of the hash function used for item hashes"})
     items = fields.List(fields.Nested(UploadItemSchema), metadata={"description": "List of items with full metadata"})
     tags = fields.List(fields.Str(), load_default=[], metadata={"description": "List of tags"})
     annotations = fields.Dict(keys=fields.Str(), values=fields.Raw(), load_default={}, metadata={"description": "Annotations as key-value pairs"})
     overlays = fields.Dict(keys=fields.Str(), values=fields.Dict(keys=fields.Str(), values=fields.Raw()), load_default={}, metadata={"description": "Overlays as overlay name to item identifier/value mapping"})
+    creator = fields.Dict(keys=fields.Str(), values=fields.Raw(allow_none=True), load_default={}, metadata={"description": "Identity of the creator: creator_scheme (e.g. orcid) and creator_id of the administrative metadata (see dtoolcore.signature), if the dataset names one"})
 
 
 class UploadItemURLSchema(Schema):
@@ -90,3 +92,4 @@ class UploadCompleteResponseSchema(Schema):
     status = fields.Str(required=True, metadata={"description": "Registration status"})
     name = fields.Str(required=True, metadata={"description": "Dataset name"})
     uuid = fields.Str(required=True, metadata={"description": "Dataset UUID"})
+    signature = fields.Dict(keys=fields.Str(), values=fields.Raw(allow_none=True), allow_none=True, metadata={"description": "Signature the server added for the uploading user, because the dataset names the identity they logged in with as its creator (name, role, scheme, subject, issuer, signed_at); null if it added none"})
