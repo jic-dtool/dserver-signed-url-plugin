@@ -51,7 +51,7 @@ class UploadRequestSchema(Schema):
     tags = fields.List(fields.Str(), load_default=[], metadata={"description": "List of tags"})
     annotations = fields.Dict(keys=fields.Str(), values=fields.Raw(), load_default={}, metadata={"description": "Annotations as key-value pairs"})
     overlays = fields.Dict(keys=fields.Str(), values=fields.Dict(keys=fields.Str(), values=fields.Raw()), load_default={}, metadata={"description": "Overlays as overlay name to item identifier/value mapping"})
-    creator = fields.Dict(keys=fields.Str(), values=fields.Raw(allow_none=True), load_default={}, metadata={"description": "Identity of the creator: creator_scheme (e.g. orcid) and creator_id of the administrative metadata (see dtoolcore.signature), if the dataset names one; without it, the uploading user is named if their identity is known"})
+    creator = fields.Dict(keys=fields.Str(), values=fields.Raw(allow_none=True), load_default={}, metadata={"description": "Identity of the creator: creator_scheme (e.g. orcid) and creator_id of the administrative metadata (see dtoolcore.signature), if the dataset names one"})
 
 
 class UploadItemURLSchema(Schema):
@@ -92,3 +92,4 @@ class UploadCompleteResponseSchema(Schema):
     status = fields.Str(required=True, metadata={"description": "Registration status"})
     name = fields.Str(required=True, metadata={"description": "Dataset name"})
     uuid = fields.Str(required=True, metadata={"description": "Dataset UUID"})
+    signature = fields.Dict(keys=fields.Str(), values=fields.Raw(allow_none=True), allow_none=True, metadata={"description": "Signature the server added for the uploading user, because the dataset names the identity they logged in with as its creator (name, role, scheme, subject, issuer, signed_at); null if it added none"})

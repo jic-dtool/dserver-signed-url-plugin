@@ -29,9 +29,8 @@ from flask_smorest import abort as smorest_abort
 
 from dservercore import ExtensionABC, sql_db
 try:
-    from dservercore.signatures import current_identity, sign_for_uploader
+    from dservercore.signatures import sign_for_uploader
 except ImportError:  # dservercore without signatures
-    current_identity = None
     sign_for_uploader = None
 from dservercore.utils import (
     register_dataset,
@@ -184,9 +183,9 @@ def delete_pending_upload(uuid, delete_storage):
 def _creator_fields(creator):
     """Return the administrative metadata keys naming the creator.
 
-    The creator is named by the upload request or, if it names none, is
-    the user who uploads, if their identity is known. Naming a creator is
-    a claim, made before the dataset is frozen; a signature backs it.
+    The creator is the one the uploaded dataset names, if it names one.
+    The server adds nothing of its own: the copy says what the dataset
+    said. Naming a creator is a claim; a signature backs it.
 
     :param creator: ``creator`` of an upload request
     :returns: dictionary with the keys ``creator_scheme`` and
@@ -196,15 +195,14 @@ def _creator_fields(creator):
         from dtoolcore.signature import CREATOR_KEYS, claim_fields
     except ImportError:  # dtoolcore without signatures
         return {}
-    scheme, identifier = (creator.get(key) for key in CREATOR_KEYS)
-    if scheme is None and identifier is None \
-            and current_identity is not None:
-        identity = current_identity() or {}
-        scheme, identifier = identity.get("scheme"), identity.get("id")
     try:
-        return claim_fields(scheme, identifier)
+        return claim_fields(*(creator.get(key) for key in CREATOR_KEYS))
     except ValueError:
         return {}
+
+
+# What the answer to an upload tells about a signature the server added.
+_SIGNATURE_KEYS = ("name", "role", "scheme", "subject", "issuer", "signed_at")
 
 
 def _extract_base_uri(uri):
@@ -534,8 +532,7 @@ def get_upload_signed_urls(request_data, base_uri):
                 "creator_username": creator_username,
                 "created_at": created_at,
             }
-            # The creator is named before the dataset is frozen: the
-            # administrative metadata of a frozen dataset is not rewritten.
+            # The creator the uploaded dataset names, if any.
             admin_metadata.update(creator)
 
             # Create proto-dataset with custom admin metadata
@@ -756,11 +753,15 @@ def signal_upload_complete(request_data):
         logger.error(f"Failed to register dataset {uri}: {e}")
         abort(500, description=f"Failed to register dataset: {e}")
 
-    # The user uploaded the dataset through this server, logged in: the
-    # server signs the dataset for them if they may sign as its creator.
-    # Best effort; the upload stands.
+    # The user uploaded the dataset through this server, logged in. If the
+    # dataset names the identity they logged in with as its creator, the
+    # server signs it for them, and says so in the answer for the client to
+    # tell the user. Best effort; the upload stands.
+    signature = None
     if sign_for_uploader is not None:
-        sign_for_uploader(uri)
+        signed = sign_for_uploader(uri)
+        if signed:
+            signature = {key: signed.get(key) for key in _SIGNATURE_KEYS}
 
     # Clean up pending upload record from database. A concurrent request
     # may already have removed it, so delete by query: deleting the loaded
@@ -774,7 +775,8 @@ def signal_upload_complete(request_data):
         'uri': uri,
         'status': 'registered',
         'name': dataset.name,
-        'uuid': dataset.uuid
+        'uuid': dataset.uuid,
+        'signature': signature,
     }
 
 

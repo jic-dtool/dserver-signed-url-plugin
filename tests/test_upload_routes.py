@@ -212,7 +212,6 @@ CREATOR = {
     "creator_scheme": "orcid",
     "creator_id": "https://orcid.org/0000-0002-1825-0097",
 }
-UPLOADER = {"scheme": "orcid", "id": "https://orcid.org/0000-0001-2345-6789"}
 
 
 def creator_keys(admin_metadata):
@@ -220,15 +219,9 @@ def creator_keys(admin_metadata):
             if k.startswith("creator_") and k != "creator_username"}
 
 
-@pytest.fixture
-def uploader_identity(monkeypatch):
-    """The uploading user logged in with an identity."""
-    monkeypatch.setattr(plugin, "current_identity", lambda: dict(UPLOADER))
-
-
 def test_upload_names_creator_of_request(
-        client, grumpy_token, upload_env, uploader_identity):
-    """The creator the request names is named before freezing."""
+        client, grumpy_token, upload_env):
+    """The copy names the creator the uploaded dataset names."""
     response = client.post(
         UPLOAD_ROUTE, headers=auth_header(grumpy_token),
         json=upload_request_body(creator=CREATOR))
@@ -239,31 +232,9 @@ def test_upload_names_creator_of_request(
     assert admin_metadata["creator_username"] == "grumpy"
 
 
-def test_upload_names_uploader_as_creator(
-        client, grumpy_token, upload_env, uploader_identity):
-    """Without a creator in the request, the uploader is named."""
-    response = client.post(
-        UPLOAD_ROUTE, headers=auth_header(grumpy_token),
-        json=upload_request_body())
-    assert response.status_code == 200
-    assert creator_keys(upload_env["admin_metadata"]) == {
-        "creator_scheme": UPLOADER["scheme"],
-        "creator_id": UPLOADER["id"],
-    }
-
-
-def test_upload_without_creator(client, grumpy_token, upload_env):
-    """No creator in the request and no known identity of the uploader."""
-    response = client.post(
-        UPLOAD_ROUTE, headers=auth_header(grumpy_token),
-        json=upload_request_body())
-    assert response.status_code == 200
-    assert creator_keys(upload_env["admin_metadata"]) == {}
-
-
-def test_upload_without_signatures_in_dservercore(
-        client, grumpy_token, upload_env, monkeypatch):
-    monkeypatch.setattr(plugin, "current_identity", None)
+def test_upload_without_creator_names_nobody(
+        client, grumpy_token, upload_env):
+    """The server adds no creator of its own, whoever uploads."""
     response = client.post(
         UPLOAD_ROUTE, headers=auth_header(grumpy_token),
         json=upload_request_body())
@@ -289,16 +260,6 @@ def test_upload_ignores_malformed_creator(
     assert admin_metadata["uuid"] == UUID
     assert admin_metadata["type"] == "protodataset"
     assert creator_keys(admin_metadata) == {}
-
-
-def test_upload_malformed_creator_does_not_name_uploader(
-        client, grumpy_token, upload_env, uploader_identity):
-    """A request that half names a creator does not mean the uploader."""
-    response = client.post(
-        UPLOAD_ROUTE, headers=auth_header(grumpy_token),
-        json=upload_request_body(creator={"creator_scheme": "orcid"}))
-    assert response.status_code == 200
-    assert creator_keys(upload_env["admin_metadata"]) == {}
 
 
 def test_upload_takes_only_creator_keys(client, grumpy_token, upload_env):
@@ -356,11 +317,21 @@ class TestUploadComplete:
 
     def test_signs_for_uploader_after_registering(
             self, client, grumpy_token, complete_env, monkeypatch):
-        """After registering, the core signs for who uploaded, if they may."""
+        """After registering, the core signs for who uploaded, if the
+        dataset names them; the answer tells about the signature."""
         signed = []
-        monkeypatch.setattr(
-            plugin, "sign_for_uploader",
-            lambda uri: signed.append((uri, len(complete_env["registered"]))))
+        signature = {
+            "name": "abc", "role": "creator", "scheme": "orcid",
+            "subject": CREATOR["creator_id"], "issuer": "https://dserver",
+            "signed_at": 1765400000.0,
+        }
+
+        def sign_for_uploader(uri):
+            signed.append((uri, len(complete_env["registered"])))
+            return dict(signature, statement={"uuid": UUID}, token="h.p.s",
+                        readme_changed=False)
+
+        monkeypatch.setattr(plugin, "sign_for_uploader", sign_for_uploader)
         self.add_pending()
         response = client.post(
             self.ROUTE, json={"uri": DATASET_URI},
@@ -368,6 +339,17 @@ class TestUploadComplete:
         assert response.status_code == 200, response.get_data(as_text=True)
         # Once, and after the dataset has been registered.
         assert signed == [(DATASET_URI, 1)]
+        assert response.get_json()["signature"] == signature
+
+    def test_tells_that_nothing_was_signed(
+            self, client, grumpy_token, complete_env, monkeypatch):
+        monkeypatch.setattr(plugin, "sign_for_uploader", lambda uri: None)
+        self.add_pending()
+        response = client.post(
+            self.ROUTE, json={"uri": DATASET_URI},
+            headers=auth_header(grumpy_token))
+        assert response.status_code == 200
+        assert response.get_json()["signature"] is None
 
     def test_works_with_dservercore_without_signatures(
             self, client, grumpy_token, complete_env, monkeypatch):
@@ -519,15 +501,13 @@ class RecordingStorage:
 
 @pytest.mark.parametrize("requested, named", [
     (CREATOR, CREATOR),
-    ({}, {"creator_scheme": UPLOADER["scheme"],
-          "creator_id": UPLOADER["id"]}),
+    ({}, {}),
 ])
 def test_creator_is_frozen_with_dataset_and_not_rewritten(
-        client, grumpy_token, upload_env, uploader_identity, monkeypatch,
-        requested, named):
-    """The creator is named in the proto dataset and frozen with it; the
-    administrative metadata is not written again once frozen, also not
-    when the server signs for the uploader."""
+        client, grumpy_token, upload_env, monkeypatch, requested, named):
+    """The creator the uploaded dataset names, and nobody else, is frozen
+    with the copy; the administrative metadata is not written again once
+    frozen, also not when the server signs for the uploader."""
     storage = RecordingStorage()
 
     def generate_proto_dataset(admin_metadata, base_uri, **kw):

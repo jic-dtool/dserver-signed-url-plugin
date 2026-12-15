@@ -17,12 +17,14 @@ Added
   administrative metadata, see ``dtoolcore.signature``) is taken from the
   upload request (``creator``) and written to the proto dataset, so that it
   survives copying a dataset to dserver
-- An upload that names no creator names the user who uploads, if their
-  identity is known (needs a token generator that knows the identity of the
-  user)
 - After an upload, the server signs the dataset for the user who uploaded it
-  if they may sign as its creator (needs a dservercore with signatures); the
-  administrative metadata of the frozen dataset is not rewritten
+  if the dataset names the identity they logged in with as its creator
+  (needs a dservercore with signatures and a token generator that knows the
+  identity of the user). The answer to ``upload-complete`` tells about the
+  ``signature``, for the client to tell the user. A dataset that names
+  another creator, or none, is not signed
+- The server adds nothing to the administrative metadata of an uploaded
+  dataset, and does not write it after freezing
 
 
 Fixed
