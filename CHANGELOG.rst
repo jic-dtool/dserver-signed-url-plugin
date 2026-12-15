@@ -13,14 +13,16 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 Added
 ~~~~~
 
-- The identity of the creator of a dataset (``creator_*`` keys of the
-  administrative metadata, see ``dtoolcore.identity``) is taken from the
-  upload request (``creator``) and written to the dataset, so that it
+- The creator a dataset names (``creator_scheme`` and ``creator_id`` of the
+  administrative metadata, see ``dtoolcore.signature``) is taken from the
+  upload request (``creator``) and written to the proto dataset, so that it
   survives copying a dataset to dserver
-- After an upload, the user who uploaded is recorded as the creator of a
-  dataset that does not name one, and the identity is confirmed by the
-  server if it is theirs (needs a dservercore with creator identities and a
-  token generator that knows the identity of the user)
+- An upload that names no creator names the user who uploads, if their
+  identity is known (needs a token generator that knows the identity of the
+  user)
+- After an upload, the server signs the dataset for the user who uploaded it
+  if they may sign as its creator (needs a dservercore with signatures); the
+  administrative metadata of the frozen dataset is not rewritten
 
 
 [0.1.0] - 2026-11-30

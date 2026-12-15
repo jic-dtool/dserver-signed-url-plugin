@@ -50,7 +50,7 @@ class UploadRequestSchema(Schema):
     tags = fields.List(fields.Str(), load_default=[], metadata={"description": "List of tags"})
     annotations = fields.Dict(keys=fields.Str(), values=fields.Raw(), load_default={}, metadata={"description": "Annotations as key-value pairs"})
     overlays = fields.Dict(keys=fields.Str(), values=fields.Dict(keys=fields.Str(), values=fields.Raw()), load_default={}, metadata={"description": "Overlays as overlay name to item identifier/value mapping"})
-    creator = fields.Dict(keys=fields.Str(), values=fields.Raw(allow_none=True), load_default={}, metadata={"description": "Identity of the creator: the creator_* keys of the administrative metadata (see dtoolcore.identity), if the dataset has them"})
+    creator = fields.Dict(keys=fields.Str(), values=fields.Raw(allow_none=True), load_default={}, metadata={"description": "Identity of the creator: creator_scheme (e.g. orcid) and creator_id of the administrative metadata (see dtoolcore.signature), if the dataset names one; without it, the uploading user is named if their identity is known"})
 
 
 class UploadItemURLSchema(Schema):
