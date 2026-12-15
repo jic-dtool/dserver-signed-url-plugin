@@ -444,6 +444,11 @@ def get_upload_signed_urls(request_data, base_uri):
     name = request_data['name']
     creator_username = request_data['creator_username']
     frozen_at = request_data['frozen_at']
+    # A dataset keeps the time it was created at when it is copied to
+    # dserver. Clients that do not send it get the time of the upload.
+    created_at = request_data.get('created_at')
+    if created_at is None:
+        created_at = datetime.now(timezone.utc).timestamp()
     hash_function = request_data.get('hash_function', 'md5sum_hexdigest')
     items = request_data.get('items', [])
     tags = request_data.get('tags', [])
@@ -527,7 +532,7 @@ def get_upload_signed_urls(request_data, base_uri):
                 "name": name,
                 "type": "protodataset",
                 "creator_username": creator_username,
-                "created_at": datetime.now(timezone.utc).timestamp(),
+                "created_at": created_at,
             }
             # The creator is named before the dataset is frozen: the
             # administrative metadata of a frozen dataset is not rewritten.

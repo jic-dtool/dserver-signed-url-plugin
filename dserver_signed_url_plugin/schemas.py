@@ -44,6 +44,7 @@ class UploadRequestSchema(Schema):
     uuid = fields.Str(required=True, metadata={"description": "Dataset UUID"})
     name = fields.Str(required=True, metadata={"description": "Dataset name"})
     creator_username = fields.Str(required=True, metadata={"description": "Username of the dataset creator"})
+    created_at = fields.Float(load_default=None, allow_none=True, metadata={"description": "UTC timestamp when dataset was created; the time of the upload if not given"})
     frozen_at = fields.Float(required=True, metadata={"description": "UTC timestamp when dataset was frozen"})
     hash_function = fields.Str(load_default="md5sum_hexdigest", metadata={"description": "Name of the hash function used for item hashes"})
     items = fields.List(fields.Nested(UploadItemSchema), metadata={"description": "List of items with full metadata"})

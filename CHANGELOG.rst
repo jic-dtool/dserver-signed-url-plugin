@@ -25,6 +25,14 @@ Added
   administrative metadata of the frozen dataset is not rewritten
 
 
+Fixed
+~~~~~
+
+- A dataset uploaded through dserver keeps the time it was created at
+  (``created_at`` of the upload request) instead of getting the time of the
+  upload
+
+
 [0.1.0] - 2026-11-30
 --------------------
 

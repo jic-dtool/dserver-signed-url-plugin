@@ -185,6 +185,29 @@ def test_upload_resume_reuses_proto_and_updates_row(
     assert pending.name == "renamed-dataset"
 
 
+def test_upload_keeps_created_at(client, grumpy_token, upload_env):
+    """A dataset copied to dserver keeps the time it was created at."""
+    response = client.post(
+        UPLOAD_ROUTE, json=upload_request_body(created_at=1500000000.5),
+        headers=auth_header(grumpy_token))
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert upload_env["admin_metadata"]["created_at"] == 1500000000.5
+
+
+def test_upload_without_created_at_is_created_now(
+        client, grumpy_token, upload_env):
+    """Clients that do not send created_at get the time of the upload."""
+    import time
+
+    before = time.time()
+    response = client.post(
+        UPLOAD_ROUTE, json=upload_request_body(),
+        headers=auth_header(grumpy_token))
+    assert response.status_code == 200
+    assert before - 1 <= upload_env["admin_metadata"]["created_at"] \
+        <= time.time() + 1
+
+
 CREATOR = {
     "creator_scheme": "orcid",
     "creator_id": "https://orcid.org/0000-0002-1825-0097",
